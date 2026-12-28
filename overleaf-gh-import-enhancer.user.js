@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         Overleaf GitHub Import Enhancer
 // @namespace    https://github.com/WeLET-chao/overleaf-gh-import-enhancer
-// @version      1.1.0
-// @description  Enhance Overleaf's Import from GitHub modal with IndexedDB caching, multi-term search, owner filtering, org blacklist, pinning, pagination, and 中/EN toggle.
+// @version      1.2.0
+// @description  Enhance Overleaf's Import from GitHub modal with IndexedDB caching, live load diagnostics, multi-term search, owner filtering, org blacklist, pinning, pagination, and 中/EN toggle.
 // @match        https://www.overleaf.com/*
 // @run-at       document-start
 // @grant        none
@@ -21,7 +21,10 @@
   const PAGE_SIZE = 100;
 
   const ROOT_ID = 'ol-gh-enhancer-root';
+  const LOADING_HINT_ID = 'ol-gh-enhancer-loading-hint';
   const STYLE_ID = 'ol-gh-enhancer-style';
+  const log = (...args) => console.info('[ol-gh-enhancer]', ...args);
+  const warn = (...args) => console.warn('[ol-gh-enhancer]', ...args);
 
   const I18N = {
     zh: {
@@ -160,6 +163,13 @@
     cachedAt: 0,
     count: 0,
   };
+  let liveLoad = {
+    mode: 'idle', // 'idle' | 'cache' | 'network'
+    transport: 'none', // 'fetch' | 'xhr' | 'none'
+    startedAt: 0,
+    count: 0,
+  };
+  log('script loaded (v1.2.0) at', document.readyState, location.pathname);
 
   function openDb() {
     return new Promise((resolve, reject) => {
@@ -185,7 +195,8 @@
         req.onsuccess = () => resolve(req.result || null);
         req.onerror = () => reject(req.error);
       });
-    } catch {
+    } catch (err) {
+      warn('idbGet failed:', err);
       return null;
     }
   }
@@ -199,8 +210,9 @@
         req.onsuccess = () => resolve();
         req.onerror = () => reject(req.error);
       });
-    } catch {
-      // ignore quota / private mode errors
+      log('cache saved:', value && value.count, 'repos,', value && value.bodyText ? value.bodyText.length : 0, 'bytes');
+    } catch (err) {
+      warn('idbSet failed:', err);
     }
   }
 
@@ -223,7 +235,7 @@
     try {
       const u = new URL(String(urlInput), location.origin);
       if (u.origin !== location.origin) return false;
-      if (u.pathname !== REPOS_PATH) return false;
+      if (u.pathname.replace(/\/+$/, '') !== REPOS_PATH) return false;
       if (u.searchParams.has(BYPASS_PARAM)) return false;
       return true;
     } catch {
@@ -269,6 +281,8 @@
       const entry = await idbGet(DB_KEY);
       if (isCacheFresh(entry)) {
         cacheMeta = { source: 'cache', cachedAt: entry.ts, count: entry.count || 0 };
+        liveLoad = { mode: 'cache', transport: 'fetch', startedAt: Date.now(), count: entry.count || 0 };
+        log('cache HIT via fetch:', entry.count, 'repos');
         return new Response(entry.bodyText, {
           status: 200,
           statusText: 'OK',
@@ -277,6 +291,8 @@
       }
     }
 
+    liveLoad = { mode: 'network', transport: 'fetch', startedAt: Date.now(), count: 0 };
+    log('cache MISS via fetch — requesting live', urlStr);
     const resp = await nativeFetch(input, init);
     if (resp.ok) {
       try {
@@ -286,12 +302,15 @@
         const count = countJsonRepos(bodyText);
         if (count >= 0) {
           cacheMeta = { source: 'network', cachedAt: ts, count };
+          liveLoad.count = count;
           if (prefs.cacheEnabled && bodyText.length > 2) {
             idbSet(DB_KEY, { ts, count, bodyText });
           }
+        } else {
+          warn('live fetch response was not recognized JSON:', bodyText.slice(0, 120));
         }
-      } catch {
-        // never break native response
+      } catch (err) {
+        warn('failed to clone/cache fetch response:', err);
       }
     }
     return resp;
@@ -316,6 +335,8 @@
     const prefs = loadPrefs();
 
     const sendRealAndCache = () => {
+      liveLoad = { mode: 'network', transport: 'xhr', startedAt: Date.now(), count: 0 };
+      log('cache MISS via XHR — requesting live');
       xhr.addEventListener('load', () => {
         if (xhr.status >= 200 && xhr.status < 300) {
           try {
@@ -326,12 +347,13 @@
             const count = countJsonRepos(bodyText);
             if (count >= 0) {
               cacheMeta = { source: 'network', cachedAt: ts, count };
+              liveLoad.count = count;
               if (loadPrefs().cacheEnabled && bodyText.length > 2) {
                 idbSet(DB_KEY, { ts, count, bodyText });
               }
             }
-          } catch {
-            // ignore
+          } catch (err) {
+            warn('failed to cache XHR response:', err);
           }
         }
       }, { once: true });
@@ -349,6 +371,8 @@
       }
 
       cacheMeta = { source: 'cache', cachedAt: entry.ts, count: entry.count || 0 };
+      liveLoad = { mode: 'cache', transport: 'xhr', startedAt: Date.now(), count: entry.count || 0 };
+      log('cache HIT via XHR:', entry.count, 'repos');
       const parsed = xhr.responseType === 'json' ? JSON.parse(entry.bodyText) : entry.bodyText;
 
       const define = (prop, val) => {
@@ -361,10 +385,10 @@
 
       const fire = (type) => {
         try {
+          // dispatchEvent already invokes xhr['on' + type] on EventTarget
           xhr.dispatchEvent(new Event(type));
-          if (typeof xhr['on' + type] === 'function') xhr['on' + type](new Event(type));
-        } catch {
-          // ignore
+        } catch (err) {
+          warn('XHR event dispatch failed:', type, err);
         }
       };
 
@@ -645,8 +669,12 @@
 
   function enhanceModal(modal) {
     const parsed = extractTableAndItems(modal);
-    if (!parsed) return;
+    if (!parsed) {
+      updateLoadingHint(modal);
+      return;
+    }
 
+    clearLoadingHint(modal);
     const { body, origTable, items } = parsed;
     if (modal.dataset.olGhBound === '1' && Number(modal.dataset.olGhCount) === items.length) {
       return;
@@ -1250,6 +1278,61 @@
     setTimeout(() => {
       if (document.body.contains(searchInput)) searchInput.focus();
     }, 60);
+  }
+
+  // ---------------- Loading State Diagnostic Banner ----------------
+  let loadingHintTimer = 0;
+
+  function formatLoadingHintText() {
+    const isEn = loadPrefs().lang === 'en';
+    const sec = liveLoad.startedAt ? Math.max(0, Math.floor((Date.now() - liveLoad.startedAt) / 1000)) : 0;
+    if (liveLoad.mode === 'cache') {
+      return isEn
+        ? `[GH Enhancer] Cache hit (${liveLoad.count} repos via ${liveLoad.transport}), rendering…`
+        : `[GH Enhancer] 命中本地缓存（${liveLoad.count} 个仓库，${liveLoad.transport}），正在渲染…`;
+    }
+    if (liveLoad.mode === 'network') {
+      return isEn
+        ? `[GH Enhancer] No cache yet — fetching live (${liveLoad.transport}) · ${sec}s elapsed (cached for 24h after done)`
+        : `[GH Enhancer] 暂无缓存，正在实时拉取（${liveLoad.transport}）· 已等待 ${sec}s（完成后 24h 内秒开）`;
+    }
+    return isEn
+      ? '[GH Enhancer] Script active, no /user/github-sync/repos request captured yet (check F12 → Network / Console).'
+      : '[GH Enhancer] 脚本已注入，暂未捕获到 /user/github-sync/repos（可按 F12 看 Network / Console）。';
+  }
+
+  function updateLoadingHint(modal) {
+    const body = modal.querySelector('.modal-body');
+    if (!body || body.querySelector(`#${ROOT_ID}`)) return;
+    let hint = body.querySelector(`#${LOADING_HINT_ID}`);
+    if (!hint) {
+      hint = document.createElement('div');
+      hint.id = LOADING_HINT_ID;
+      hint.style.cssText = 'margin-top:8px;font-size:12px;opacity:.78;';
+      body.appendChild(hint);
+    }
+    hint.textContent = formatLoadingHintText();
+    if (!loadingHintTimer) {
+      loadingHintTimer = setInterval(() => {
+        const activeModal = findGitHubModal();
+        const el = activeModal && activeModal.querySelector(`#${LOADING_HINT_ID}`);
+        if (!el || activeModal.querySelector(`#${ROOT_ID}`)) {
+          clearInterval(loadingHintTimer);
+          loadingHintTimer = 0;
+          return;
+        }
+        el.textContent = formatLoadingHintText();
+      }, 1000);
+    }
+  }
+
+  function clearLoadingHint(modal) {
+    const hint = modal.querySelector(`#${LOADING_HINT_ID}`);
+    if (hint) hint.remove();
+    if (loadingHintTimer) {
+      clearInterval(loadingHintTimer);
+      loadingHintTimer = 0;
+    }
   }
 
   // ---------------- Observer ----------------
