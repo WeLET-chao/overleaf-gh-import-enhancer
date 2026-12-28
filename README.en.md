@@ -55,10 +55,20 @@ A Tampermonkey / Violentmonkey userscript that makes Overleaf's `Import from Git
 
 ## Installation
 
+### Option 1: Browser Extension (Chrome / Edge MV3, no Tampermonkey needed)
+1. Download and unzip `overleaf-gh-import-enhancer-extension-v1.2.1.zip` from [Releases](https://github.com/WeLET-chao/overleaf-gh-import-enhancer/releases) (or clone this repo and use the `extension/` folder).
+2. Open `chrome://extensions` (or `edge://extensions`) and enable **Developer mode**.
+3. Click **Load unpacked** and select the `extension/` folder.
+   - Uses MV3 native `world: "MAIN"` + `run_at: "document_start"` with **zero extra permissions**. Click the toolbar icon to quickly jump straight to Overleaf search.
+   - ![Extension popup preview](./docs/screenshots/06-extension-popup.png)
+
+### Option 2: Userscript (Tampermonkey / Violentmonkey)
 1. Install [Tampermonkey](https://www.tampermonkey.net/) or [Violentmonkey](https://violentmonkey.github.io/).
-2. Create a new userscript, paste the contents of [overleaf-gh-import-enhancer.user.js](./overleaf-gh-import-enhancer.user.js), and save.
+2. Click the [direct Raw install URL](https://raw.githubusercontent.com/WeLET-chao/overleaf-gh-import-enhancer/main/overleaf-gh-import-enhancer.user.js) (includes built-in auto-update metadata).
 3. Reload `https://www.overleaf.com/project` and open `New project` → `GitHub repo`.
 4. **The very first open still takes ~70s** to populate the local cache; subsequent opens within 24h load near-instantly.
+
+> Maintainer note: `extension/content.js` is a standalone copy of `overleaf-gh-import-enhancer.user.js` (Chrome forbids unpacked extensions from referencing files outside the extension directory). After editing the userscript, sync with `cp overleaf-gh-import-enhancer.user.js extension/content.js`.
 
 ## Optional Future Extensions
 

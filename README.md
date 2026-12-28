@@ -55,10 +55,20 @@
 
 ## 安装方式
 
+### 方式一：浏览器插件（Chrome / Edge MV3，免安装油猴）
+1. 从 [Releases](https://github.com/WeLET-chao/overleaf-gh-import-enhancer/releases) 下载 `overleaf-gh-import-enhancer-extension-v1.2.1.zip` 并解压（或克隆本仓库使用 `extension/` 目录）。
+2. 打开 `chrome://extensions`（Edge 为 `edge://extensions`），开启右上角 **开发者模式**。
+3. 点击 **加载已解压的扩展程序**，选中解压后的 `extension/` 目录即可。
+   - 使用 MV3 原生 `world: "MAIN"` + `document_start`，**零权限弹窗**，无需额外配置油猴；点击工具栏图标可快速输入关键词直达 Overleaf 搜索。
+   - ![扩展弹窗预览](./docs/screenshots/06-extension-popup.png)
+
+### 方式二：油猴脚本（Tampermonkey / Violentmonkey）
 1. 浏览器安装 [Tampermonkey](https://www.tampermonkey.net/) 或 [Violentmonkey](https://violentmonkey.github.io/)。
-2. 新建脚本，将 [overleaf-gh-import-enhancer.user.js](./overleaf-gh-import-enhancer.user.js) 全部内容粘贴进去并保存。
+2. 点击 [一键安装 Raw 链接](https://raw.githubusercontent.com/WeLET-chao/overleaf-gh-import-enhancer/main/overleaf-gh-import-enhancer.user.js)（内置自动更新地址与主页）。
 3. 刷新 `https://www.overleaf.com/project`，点击 `New project` → `GitHub repo` 即可看到增强工具栏。
 4. **首次打开仍需约 70s 拉取并写入本地缓存**，之后 24 小时内再次打开弹窗即可秒开。
+
+> 维护说明：`extension/content.js` 是 `overleaf-gh-import-enhancer.user.js` 的同步副本（Chrome 不允许扩展引用目录外文件），更新主脚本后执行 `cp overleaf-gh-import-enhancer.user.js extension/content.js` 即可。
 
 ## 后续可选扩展
 
