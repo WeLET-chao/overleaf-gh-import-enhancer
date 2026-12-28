@@ -1,8 +1,12 @@
 // ==UserScript==
 // @name         Overleaf GitHub Import Enhancer
 // @namespace    https://github.com/WeLET-chao/overleaf-gh-import-enhancer
-// @version      1.2.0
+// @version      1.2.1
 // @description  Enhance Overleaf's Import from GitHub modal with IndexedDB caching, live load diagnostics, multi-term search, owner filtering, org blacklist, pinning, pagination, and 中/EN toggle.
+// @homepageURL  https://github.com/WeLET-chao/overleaf-gh-import-enhancer
+// @supportURL   https://github.com/WeLET-chao/overleaf-gh-import-enhancer/issues
+// @updateURL    https://raw.githubusercontent.com/WeLET-chao/overleaf-gh-import-enhancer/main/overleaf-gh-import-enhancer.user.js
+// @downloadURL  https://raw.githubusercontent.com/WeLET-chao/overleaf-gh-import-enhancer/main/overleaf-gh-import-enhancer.user.js
 // @match        https://www.overleaf.com/*
 // @run-at       document-start
 // @grant        none
@@ -169,7 +173,7 @@
     startedAt: 0,
     count: 0,
   };
-  log('script loaded (v1.2.0) at', document.readyState, location.pathname);
+  log('script loaded (v1.2.1) at', document.readyState, location.pathname);
 
   function openDb() {
     return new Promise((resolve, reject) => {
